@@ -10,6 +10,7 @@ import { UserCommand } from '../model/UserCommand'
 import { CommandHandler } from '../service/commandHandler'
 import { NickHandler } from '../service/nickHandler'
 import type { QQBot } from '@paotuan/adapter-qq'
+import { GlobalStore } from '../state'
 
 /**
  * A bot connection to a platform
@@ -31,6 +32,7 @@ export class Bot {
 
   // 维护当前工作子频道 // guildId => channelIds for quick search
   private readonly listeningChannels = new Map<string, Set<string>>()
+  listenAllEnabled = false
 
   constructor(config: IBotConfig, wss: Wss) {
     this.context = new Context(wss.httpPort, asServerConfig(config))
@@ -64,30 +66,30 @@ export class Bot {
       const session = validSession(_session)
       if (!session) return
       // 部分平台 如 kook 机器人可以收到自己的信息，此时对它们进行一个过滤
-      if (session.userId === this.botInfo?.id) return
+      if (session.userId === session.selfId || session.userId === this.botInfo?.id) return
       // 区分私信场景
       if (!session.isDirect) {
+        const { guildId, channelId } = session
+        if (!guildId || !channelId) return
         // 根据消息中的频道信息，更新内存中的频道和子频道
         this.guilds.addGuildChannelByMessage(session.event.guild, session.event.channel)
 
-        if (this.isListening(session.channelId, session.guildId)) {
-          // 根据消息中的用户信息更新成员信息
-          // 注意我们只在 listening 的频道里面进行更新，因为非 listening 的频道，它的 yStore 没有初始化，而我们又依赖 yStore 进行同步和持久化
-          // 未来可进行流程上的优化，将 yStore 初始化放在收到第一条消息时进行。这样还可以实现例如 audit mode。不过这个需要再设计
-          this.guilds.addOrUpdateUserByMessage(session.event.guild, session.author)
-          // 记录 log
-          this.logs.onReceivedMessage(session)
-
-          // 统一对消息进行 parse，判断是否是需要处理的指令
-          const userCommand = UserCommand.fromMessage(this, session)
-          if (!userCommand) return
-          await this.commandHandler.handleCommand(userCommand)
+        if (!this.isListening(channelId, guildId)) {
+          if (!this.listenAllEnabled) return
+          try {
+            await this.listenTo(channelId, guildId)
+          } catch (e) {
+            console.error('自动监听子频道失败', guildId, channelId, e)
+            return
+          }
         }
-      } else {
-        const userCommand = UserCommand.fromMessage(this, session)
-        if (!userCommand) return
-        await this.commandHandler.handleCommand(userCommand)
+
+        this.guilds.addOrUpdateUserByMessage(session.event.guild, session.author)
+        this.logs.onReceivedMessage(session)
       }
+
+      const userCommand = UserCommand.fromMessage(this, session)
+      if (userCommand) await this.commandHandler.handleCommand(userCommand)
     })
 
     this.on('reaction-added', async _session => {
@@ -156,8 +158,10 @@ export class Bot {
     return getBotId(this.platform, this.appid)
   }
 
-  // 选择某个子频道
-  listenTo(channelId: string, guildId: string) {
+  // 子频道数据就绪后才开始监听
+  async listenTo(channelId: string, guildId: string) {
+    if (this.isListening(channelId, guildId)) return
+    await GlobalStore.Instance.initGuildAndChannelState(this.platform, guildId, channelId)
     let set = this.listeningChannels.get(guildId)
     if (!set) {
       set = new Set<string>()

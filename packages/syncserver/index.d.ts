@@ -8,7 +8,7 @@ declare module '@paotuan/syncserver' {
   }
 
   export function createWss(options?: ICreateWssOptions): WebSocket.Server<WebSocket>
-  export function getYDoc(docName: string, onload?: () => void, gc?: boolean): Doc
+  export function getYDoc(docName: string, onload?: () => void, gc?: boolean, onError?: (error: unknown) => void): Doc
   export function getPersistence(): { provider: LeveldbPersistence } | null
   export { Doc }
 }

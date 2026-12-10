@@ -2,20 +2,18 @@ import type { WsClient } from './wsclient'
 import type { Wss } from './wss'
 import type {
   IBotInfoResp,
+  IListenAllState,
   ICardDeleteReq,
   ICardImportReq,
   IListenToChannelReq,
   IMessage,
-  INoteDeleteReq,
-  INoteFetchReq,
-  INoteSendReq,
-  INoteSendImageRawReq,
   ISceneSendMapImageReq,
   ISceneSendBattleLogReq,
   IDiceRollReq, IPluginReloadReq, ILoginReqV2, IChannelCreateReq,
 } from '@paotuan/types'
 import { getBotId } from '../adapter/utils'
 import { GlobalStore } from '../state'
+import type { Bot } from '../adapter/Bot'
 
 export function dispatch(client: WsClient, server: Wss, request: IMessage<unknown>) {
   switch (request.cmd) {
@@ -28,8 +26,11 @@ export function dispatch(client: WsClient, server: Wss, request: IMessage<unknow
   case 'bot/info':
     handleGetBotInfo(client)
     break
+  case 'bot/listenAll/set':
+    handleSetListenAll(client, request.data as IListenAllState)
+    break
   case 'channel/listen':
-    handleListenToChannel(client, server, request.data as IListenToChannelReq)
+    handleListenToChannel(client, request.data as IListenToChannelReq)
     break
   case 'channel/create':
     handleChannelCreate(client, server, request.data as IChannelCreateReq)
@@ -89,7 +90,8 @@ async function handleLoginV2(client: WsClient, server: Wss, data: ILoginReqV2) {
     // 3. 返回登录成功
     client.send({ cmd: 'bot/loginV2', success: true, data: null })
     // 4. 推送一次 channel list
-    client.bot?.guilds.notifyChannelListChange()
+    bot.guilds.notifyChannelListChange()
+    notifyListenAllState(bot)
   } catch (e) {
     // 返回失败
     client.send({ cmd: 'bot/loginV2', success: false, data: null })
@@ -107,21 +109,55 @@ async function handleGetBotInfo(client: WsClient) {
   }
 }
 
-async function handleListenToChannel(client: WsClient, server: Wss, data: IListenToChannelReq) {
-  console.log('选择频道：', data.channelId)
-  client.bot?.guilds.addGuildChannelByAutoLogin(data.guildId, data.channelId)
-  client.listenTo(data.channelId, data.guildId)
-  // 初始化 guild 和 channel store
-  await GlobalStore.Instance.initGuildAndChannelState(client.platform!, data.guildId, data.channelId)
-  // resp
-  client.send({ cmd: 'channel/listen', success: true, data: '' })
+function notifyListenAllState(bot: Bot) {
+  bot.sendToClient<IListenAllState>({ cmd: 'bot/listenAll/state', success: true, data: { enabled: bot.listenAllEnabled } })
+}
+
+function handleSetListenAll(client: WsClient, data: IListenAllState) {
+  const bot = client.bot
+  if (!bot || typeof data?.enabled !== 'boolean') {
+    client.send({ cmd: 'bot/listenAll/set', success: false, data: null })
+    return
+  }
+  bot.listenAllEnabled = data.enabled
+  notifyListenAllState(bot)
+  client.send({ cmd: 'bot/listenAll/set', success: true, data: null })
+}
+
+async function handleListenToChannel(client: WsClient, data: IListenToChannelReq) {
+  const bot = client.bot
+  if (!bot || typeof data?.guildId !== 'string' || !data.guildId || typeof data.channelId !== 'string' || !data.channelId) {
+    client.send({ cmd: 'channel/listen', success: false, data: '找不到频道信息' })
+    return
+  }
+
+  const { channelId, guildId } = data
+  console.log('选择频道：', channelId)
+  try {
+    bot.guilds.addGuildChannelByAutoLogin(guildId, channelId)
+    await bot.listenTo(channelId, guildId)
+    if (client.bot !== bot) {
+      client.send({ cmd: 'channel/listen', success: false, data: '机器人连接已变更，请重试' })
+      return
+    }
+    client.bindToChannel(channelId, guildId)
+    client.send({ cmd: 'channel/listen', success: true, data: '' })
+  } catch (e) {
+    console.error('初始化子频道失败', guildId, channelId, e)
+    client.send({ cmd: 'channel/listen', success: false, data: '初始化子频道失败，请重试' })
+  }
 }
 
 async function handleLoginOffline(client: WsClient) {
   console.log('离线模式登录')
   // 无需创建 bot，只需初始化离线模式的 ystore 供同步即可
-  await GlobalStore.Instance.initGuildAndChannelState('offline', 'offline', 'offline')
-  client.send({ cmd: 'bot/loginOffline', success: true, data: null })
+  try {
+    await GlobalStore.Instance.initGuildAndChannelState('offline', 'offline', 'offline')
+    client.send({ cmd: 'bot/loginOffline', success: true, data: null })
+  } catch (e) {
+    console.error('初始化离线模式失败', e)
+    client.send({ cmd: 'bot/loginOffline', success: false, data: null })
+  }
 }
 
 async function handleChannelCreate(client: WsClient, server: Wss, data: IChannelCreateReq) {

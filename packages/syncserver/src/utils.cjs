@@ -4,8 +4,6 @@ const awarenessProtocol = require('y-protocols/awareness')
 
 const encoding = require('lib0/encoding')
 const decoding = require('lib0/decoding')
-const map = require('lib0/map')
-
 const debounce = require('lodash.debounce')
 
 const callbackHandler = require('./callback.cjs').callbackHandler
@@ -22,7 +20,7 @@ const wsReadyStateClosed = 3 // eslint-disable-line
 // disable gc when using snapshots!
 const gcEnabled = process.env.GC !== 'false' && process.env.GC !== '0'
 /**
- * @type {{bindState: function(string,WSSharedDoc,function):void, writeState:function(string,WSSharedDoc):Promise<any>, provider: any}|null}
+ * @type {{bindState: function(string,WSSharedDoc):Promise<void>, writeState:function(string,WSSharedDoc):Promise<any>, provider: any}|null}
  */
 let persistence = null
 
@@ -37,16 +35,16 @@ exports.setupPersistence = (persistenceDir) => {
     const ldb = new LeveldbPersistence(persistenceDir)
     persistence = {
       provider: ldb,
-      bindState: async (docName, ydoc, onload) => {
+      bindState: async (docName, ydoc) => {
         const persistedYdoc = await ldb.getYDoc(docName)
-        const newUpdates = Y.encodeStateAsUpdate(ydoc)
-        ldb.storeUpdate(docName, newUpdates)
+        // y-leveldb returns null when a storage transaction fails.
+        if (!persistedYdoc) throw new Error('Failed to read document: ' + docName)
+        ldb.storeUpdate(docName, Y.encodeStateAsUpdate(ydoc))
         Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(persistedYdoc))
         ydoc.on('update', update => {
           ldb.storeUpdate(docName, update)
         })
         console.info('Load from db:', docName)
-        onload?.()
       },
       writeState: async (_docName, _ydoc) => {}
     }
@@ -54,7 +52,7 @@ exports.setupPersistence = (persistenceDir) => {
 }
 
 /**
- * @param {{bindState: function(string,WSSharedDoc):void,
+ * @param {{bindState: function(string,WSSharedDoc):Promise<void>,
  * writeState:function(string,WSSharedDoc):Promise<any>,provider:any}|null} persistence_
  */
 exports.setPersistence = persistence_ => {
@@ -62,7 +60,7 @@ exports.setPersistence = persistence_ => {
 }
 
 /**
- * @return {null|{bindState: function(string,WSSharedDoc):void,
+ * @return {null|{bindState: function(string,WSSharedDoc):Promise<void>,
  * writeState:function(string,WSSharedDoc):Promise<any>}|null} used persistence layer
  */
 exports.getPersistence = () => persistence
@@ -161,23 +159,30 @@ class WSSharedDoc extends Y.Doc {
 
 exports.WSSharedDoc = WSSharedDoc
 
-/**
- * Gets a Y.Doc by name, whether in memory or on disk
- *
- * @param {string} docname - the name of the Y.Doc to find or create
- * @param {function} onload - called when load from db
- * @param {boolean} gc - whether to allow gc on the doc (applies only when created)
- * @return {WSSharedDoc}
- */
-const getYDoc = (docname, onload = undefined, gc = true) => map.setIfUndefined(docs, docname, () => {
+/** Returns the document immediately. Load callbacks run for new or already loaded documents. */
+const getYDoc = (docname, onload = undefined, gc = true, onError = undefined) => {
+  const existing = docs.get(docname)
+  if (existing) {
+    if (existing.persistenceLoaded && onload) queueMicrotask(onload)
+    return existing
+  }
+
   const doc = new WSSharedDoc(docname)
   doc.gc = gc
-  if (persistence !== null) {
-    persistence.bindState(docname, doc, onload)
-  }
   docs.set(docname, doc)
+  Promise.resolve()
+    .then(() => persistence?.bindState(docname, doc))
+    .then(() => {
+      doc.persistenceLoaded = true
+      onload?.()
+    }, error => {
+      docs.delete(docname)
+      doc.destroy()
+      const report = onError ?? (error => console.error('Failed to load document:', docname, error))
+      report(error)
+    })
   return doc
-})
+}
 
 exports.getYDoc = getYDoc
 

@@ -42,3 +42,4 @@ tsconfig.tsbuildinfo
 /packages/dicecore/src/test/plugins/
 /images/
 /*_bak/
+.scratch/

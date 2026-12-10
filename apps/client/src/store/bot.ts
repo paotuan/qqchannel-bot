@@ -6,11 +6,12 @@ import type {
   IBotConfig_QQ,
   IBotConfig_Satori,
   IBotInfoResp,
+  IListenAllState,
   IChannel, IBotConfig_OneBot, IBotConfig_Discord
 } from '@paotuan/types'
 import { defineStore } from 'pinia'
 import ws from '../api/ws'
-import { gtagEvent, isFromRefresh } from '../utils'
+import { gtagEvent, isFromRefresh, Toast } from '../utils'
 import { computed, ref } from 'vue'
 import md5 from 'md5'
 import { useChannelStore } from './channel'
@@ -177,6 +178,25 @@ export const useBotStore = defineStore('bot', () => {
   }
 
   const loginState = ref<LoginState>('NOT_LOGIN')
+  const listenAllEnabled = ref<boolean | null>(null)
+  const listenAllPending = ref(false)
+
+  ws.on<IListenAllState>('bot/listenAll/state', resp => {
+    if (resp.success) listenAllEnabled.value = resp.data.enabled
+  })
+
+  const setListenAll = async (enabled: boolean) => {
+    if (listenAllEnabled.value === null || listenAllPending.value) return
+    listenAllPending.value = true
+    try {
+      const resp = await ws.request<IListenAllState>({ cmd: 'bot/listenAll/set', data: { enabled } })
+      if (!resp.success) Toast.error('自动监听设置失败，请重试')
+    } catch {
+      Toast.error('连接已断开，请刷新页面后重试')
+    } finally {
+      listenAllPending.value = false
+    }
+  }
 
   const connect = () => {
     const model = formModel.value
@@ -184,6 +204,7 @@ export const useBotStore = defineStore('bot', () => {
     if (!req) return false
     return new Promise<boolean>(resolve => {
       loginState.value = 'LOADING'
+      listenAllEnabled.value = null
       gtagEvent('bot/login', { platform: model.platform }, false)
       saveLoginInfo2LocalStorage(_model, tab.value, model)
       sessionStorageSet('login-step', String(1))
@@ -221,7 +242,14 @@ export const useBotStore = defineStore('bot', () => {
       loginState.value = 'LOADING'
       gtagEvent('bot/loginOffline', {}, false)
       ws.send({ cmd: 'bot/loginOffline', data: null })
-      ws.once('bot/loginOffline', () => {
+      ws.once('bot/loginOffline', resp => {
+        if (!resp.success) {
+          offlineMode.value = false
+          loginState.value = 'NOT_LOGIN'
+          Toast.error('初始化离线模式失败，请重试')
+          resolve(false)
+          return
+        }
         console.log('login offline success')
         loginState.value = 'LOGIN'
         info.value = { id: 'offline', username: '离线模式', avatar: '' }
@@ -268,7 +296,10 @@ export const useBotStore = defineStore('bot', () => {
     isAutoLoginLoading.value = false
   }
 
-  return { tab, platform, formModel, loginState, connect, info, isAutoLoginLoading, tryAutoLogin, connectOffline }
+  return {
+    tab, platform, formModel, loginState, connect, info, isAutoLoginLoading, tryAutoLogin, connectOffline,
+    listenAllEnabled, listenAllPending, setListenAll
+  }
 })
 
 function saveLoginInfo2LocalStorage(allData: Platform2ConfigMap, tab: LoginTab, model: IBotConfig) {

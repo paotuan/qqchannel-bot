@@ -95,7 +95,7 @@ export class GuildManager {
   // qq 群消息不会携带群名字，需要调额外接口获取名字
   private fillQQGroupNameIfNeed(_guild: Universal.Guild, _channel: Universal.Channel) {
     if (this.bot.platform === 'qq' && (!_guild.name || !_channel.name)) {
-      this.bot.api.getGuild(_guild.id).then(guildResp => {
+      this.bot.api?.getGuild(_guild.id).then(guildResp => {
         const name = guildResp.name
         console.log('[GuildManager]获取 QQ 群名称：', name)
         if (name) {
@@ -105,7 +105,7 @@ export class GuildManager {
           channel && (channel.name = name)
           this.notifyChannelListChange()
         }
-      })
+      }).catch(e => console.error('[GuildManager] 获取 QQ 群名称失败', e))
     }
   }
 
@@ -138,12 +138,14 @@ export class GuildManager {
 
   // 请求所有 guild
   private async fetchGuilds() {
-    this.guildsMap = {}
     try {
       const resp = await this.bot.api.getGuildList()
       const list = resp.data.slice(0, 10) // QQ 私域应该最多能加入 10 个频道，暂不考虑分页
-      const guilds = list.map(info => new Guild(this.bot, info.id, info.name, info.avatar))
-      this.guildsMap = guilds.reduce((obj, guild) => Object.assign(obj, { [guild.id]: guild }), {})
+      for (const info of list) {
+        const guild = this.guildsMap[info.id] ??= new Guild(this.bot, info.id, info.name, info.avatar)
+        guild.name = info.name || guild.name
+        guild.icon = info.avatar || guild.icon
+      }
       this.notifyChannelListChange()
       // 若 guild 拉取成功但数量为 0，给个提示以避免有些用户不看前端的提示
       if (list.length === 0) {

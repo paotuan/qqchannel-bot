@@ -51,5 +51,37 @@ export default {
   },
   send<T>(msg: IMessage<T>) {
     ws.send(JSON.stringify(msg))
+  },
+  // 调用方确保同一命令只有一个待处理的请求。
+  request<T, R = unknown>(msg: IMessage<T>) {
+    return new Promise<IMessage<R>>((resolve, reject) => {
+      const cleanup = () => {
+        wsEmitter.off(msg.cmd, receive)
+        ws.removeEventListener('close', disconnect)
+        ws.removeEventListener('error', disconnect)
+      }
+      const receive = (data: unknown) => {
+        cleanup()
+        resolve(data as IMessage<R>)
+      }
+      const disconnect = () => {
+        cleanup()
+        reject(new Error('WebSocket disconnected'))
+      }
+
+      wsEmitter.on(msg.cmd, receive)
+      ws.addEventListener('close', disconnect)
+      ws.addEventListener('error', disconnect)
+      if (ws.readyState !== WebSocket.OPEN) {
+        disconnect()
+        return
+      }
+      try {
+        ws.send(JSON.stringify(msg))
+      } catch (e) {
+        cleanup()
+        reject(e)
+      }
+    })
   }
 }

@@ -60,7 +60,7 @@ export class Guild {
     if (this.usersCache.has(id)) {
       return this.usersCache.get(id)!
     }
-    const proto = this.store.users[id]
+    const proto = this.store?.users[id]
     if (proto) {
       const user = new User(this.bot, this.id, proto)
       this.usersCache.set(id, user)
@@ -70,11 +70,11 @@ export class Guild {
   }
 
   existUser(id: string) {
-    return !!this.store.users[id]
+    return !!this.store?.users[id]
   }
 
   queryIUser(query: IUserQuery = {}) {
-    let list = Object.values(this.store.users).filter(u => !u.deleted && !u.isBot)
+    let list = Object.values(this.store?.users ?? {}).filter(u => !u.deleted && !u.isBot)
     if (query.name) {
       const keyword = query.name.toLowerCase()
       list = list.filter(data => data.name.toLowerCase().includes(keyword))
@@ -110,8 +110,10 @@ export class Guild {
   }
 
   addOrUpdateUser(author: Universal.GuildMember & Universal.User) {
+    const users = this.store?.users
+    if (!users) return
     const authorName = getUserName(author)
-    const user = this.store.users[author.id]
+    const user = users[author.id]
     if (user) {
       // 判断是否有更新
       // 注意如果 nn.updateNick 为 always，导致昵称被更新为人物卡后
@@ -137,31 +139,32 @@ export class Guild {
         deleted: false
       }
       // 新用户存入 syncstore
-      this.store.users[newUserProto.id] = newUserProto
+      users[newUserProto.id] = newUserProto
     }
   }
 
   deleteUser(id: string) {
-    const user = this.store.users[id]
+    const user = this.store?.users[id]
     if (user && !user.deleted) {
       user.deleted = true
     }
   }
 
   private async fetchChannels() {
-    this.channelsMap = {}
     try {
       const list: Universal.Channel[] = []
       let nextToken: string | undefined = undefined
       do {
-        const { data, next } = await this.bot.api.getChannelList(this.id, nextToken = undefined)
+        const { data, next } = await this.bot.api.getChannelList(this.id, nextToken)
         list.push(...data)
         nextToken = next
       } while (nextToken)
       const channels = list
         .filter(channel => Channel.VALID_TYPES.includes(channel.type))
         .map(channel => new Channel(this.bot, channel.id, this.id, channel.name, channel.type))
-      this.channelsMap = channels.reduce((obj, chan) => Object.assign(obj, { [chan.id]: chan }), {})
+      for (const channel of channels) {
+        this.channelsMap[channel.id] = channel
+      }
       this.bot.guilds.notifyChannelListChange()
       this.detectChannelGroupId4Create(list)
     } catch (e) {

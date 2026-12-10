@@ -6,6 +6,8 @@ export type Command =
   | 'bot/loginV2' // req/res
   | 'bot/loginOffline' // req/res
   | 'bot/info'  // req/res
+  | 'bot/listenAll/set' // req/res
+  | 'bot/listenAll/state' // res
   | 'channel/list' // res
   | 'channel/listen' // req/res
   | 'channel/create' // req/res
@@ -44,6 +46,10 @@ export interface IBotInfo {
 export type ILoginReqV2 = IBotConfig
 
 export type IBotInfoResp = IBotInfo | null
+
+export interface IListenAllState {
+  enabled: boolean
+}
 // endregion bot
 
 // region channel

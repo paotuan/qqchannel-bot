@@ -79,11 +79,9 @@ export class WsClient {
   }
 
   // 客户端选择某个子频道
-  listenTo(channelId: string, guildId: string) {
+  bindToChannel(channelId: string, guildId: string) {
     this._listenToChannelId = channelId
     this._listenToGuildId = guildId
-    // 也向对应的 bot 注册。即使 wsclient 关闭，bot 中也继续监听消息
-    this.bot!.listenTo(channelId, guildId)
   }
 
   // 发送给网页

@@ -10,6 +10,8 @@ type IChannelConfigWrapper = { current: IChannelConfig }
 const CONFIG_DIR = resolveRootDir('config')
 
 export function migrateConfig(configRef: IChannelConfigWrapper, channelUnionId: ChannelUnionId | 'default') {
+  // LevelDB 数据已加载，只有缺少配置时才从旧文件迁移。
+  if (configRef.current !== undefined) return
   if (!fs.existsSync(CONFIG_DIR)) return
   const configPath = `${CONFIG_DIR}/${channelUnionId}.json`
   const configPathV1 = (() => {
@@ -24,32 +26,15 @@ export function migrateConfig(configRef: IChannelConfigWrapper, channelUnionId: 
   const configExist = fs.existsSync(configPath)
   const configV1Exist = !!configPathV1 && fs.existsSync(configPathV1)
   const realConfigPath = configExist ? configPath : configV1Exist ? configPathV1 : undefined
-  if (realConfigPath) {
-    console.log('[Config] 迁移旧版配置数据')
-    try {
-      const str = fs.readFileSync(realConfigPath, 'utf8')
-      const config = JSON.parse(str) as IChannelConfig
-      // 转为响应式
-      configRef.current = config
-      // 注册应该 registerAndUpgradeConfig 会处理，此处无需处理
-    } catch (e) {
-      console.error(`[Config] ${realConfigPath} 解析失败`, e)
-    }
-  }
-  // 迁移完毕删除数据
-  if (configExist) {
-    try {
-      fs.unlinkSync(configPath)
-    } catch (e) {
-      // ignore
-    }
-  }
-  if (configV1Exist) {
-    try {
-      fs.unlinkSync(configPathV1)
-    } catch (e) {
-      // ignore
-    }
+  if (!realConfigPath) return
+
+  console.log('[Config] 迁移旧版配置数据')
+  try {
+    const str = fs.readFileSync(realConfigPath, 'utf8')
+    // LevelDB 异步写入。保留源文件，写入中断后重启仍可迁移。
+    configRef.current = JSON.parse(str) as IChannelConfig
+  } catch (e) {
+    console.error(`[Config] ${realConfigPath} 解析失败`, e)
   }
 }
 

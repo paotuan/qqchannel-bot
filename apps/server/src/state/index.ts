@@ -9,7 +9,7 @@ import {
   YGuildStateShape
 } from '@paotuan/types'
 import { Platform } from '@paotuan/config'
-import { getYDoc } from '@paotuan/syncserver'
+import { getYDoc, type Doc } from '@paotuan/syncserver'
 import { migrateUser } from './migrateUser'
 import { migrateCards, upgradeCards } from './migrateCard'
 import { checkCardExist, migrateCardLink } from './migrateCardLink'
@@ -18,6 +18,17 @@ import { dump } from './dump'
 
 // todo move to @paotuan/types
 const GlobalDocName = 'global'
+
+function migrateLegacyCollection(doc: Doc, collection: 'users' | 'cardLinkMap', migrate: () => boolean) {
+  // A restored Yjs map still exists after all entries have been deleted.
+  if (doc.share.has(collection)) return
+  const migrations = doc.getMap<boolean>('legacyMigrations')
+  if (migrations.get(collection)) return
+
+  doc.transact(() => {
+    if (migrate()) migrations.set(collection, true)
+  })
+}
 
 /**
  * Synced store container
@@ -34,16 +45,12 @@ export class GlobalStore {
       console.warn('globalState is already inited')
       return
     }
-    await new Promise<void>(resolve => {
-      const doc = getYDoc(GlobalDocName, () => {
-        // 确保数据库的数据 load 完成后，检查是否更新数据
-        upgradeCards(state)
-        registerAndUpgradeConfig(state.defaultConfig, 'default')
-        resolve()
-      })
+    await this.initState(GlobalDocName, doc => {
       const state = syncedStore(YGlobalStateShape, doc) as YGlobalState
       migrateCards(state)
       migrateConfig(state.defaultConfig, 'default')
+      upgradeCards(state)
+      registerAndUpgradeConfig(state.defaultConfig, 'default')
       this._globalState = state
     })
   }
@@ -60,33 +67,40 @@ export class GlobalStore {
 
   // channel state
   private channelState = new Map<ChannelUnionId, YChannelState>()
+  private pendingStates = new Map<string, Promise<void>>()
+
+  private initState(docName: string, initialize: (doc: Doc) => void) {
+    let pending = this.pendingStates.get(docName)
+    if (!pending) {
+      const loaded = new Promise<Doc>((resolve, reject) => {
+        const doc = getYDoc(docName, () => resolve(doc), undefined, reject)
+      })
+      pending = loaded.then(initialize).finally(() => this.pendingStates.delete(docName))
+      this.pendingStates.set(docName, pending)
+    }
+    return pending
+  }
 
   async initGuildAndChannelState(platform: Platform, guildId: string, channelId: string) {
     const guildUnionId: GuildUnionId = `${platform}_${guildId}`
     const channelUnionId: ChannelUnionId = `${guildUnionId}_${channelId}`
     const promises: Promise<void>[] = []
     // setup guild
-    const guildState = this.guildState.get(guildUnionId)
-    if (!guildState) {
-      promises.push(new Promise(resolve => {
-        const doc = getYDoc(guildUnionId, () => resolve())
+    if (!this.guildState.has(guildUnionId)) {
+      promises.push(this.initState(guildUnionId, doc => {
         const state = syncedStore(YGuildStateShape, doc) as YGuildState
-        migrateUser(state, guildUnionId)
+        migrateLegacyCollection(doc, 'users', () => migrateUser(state, guildUnionId))
         this.guildState.set(guildUnionId, state)
       }))
     }
     // setup channel
-    const channelState = this.channelState.get(channelUnionId)
-    if (!channelState) {
-      promises.push(new Promise(resolve => {
-        const doc = getYDoc(channelUnionId, () => {
-          checkCardExist(state)
-          registerAndUpgradeConfig(state.config, channelUnionId)
-          resolve()
-        })
+    if (!this.channelState.has(channelUnionId)) {
+      promises.push(this.initState(channelUnionId, doc => {
         const state = syncedStore(YChannelStateShape, doc) as unknown as YChannelState
-        migrateCardLink(state, channelUnionId)
+        migrateLegacyCollection(doc, 'cardLinkMap', () => migrateCardLink(state, channelUnionId))
         migrateConfig(state.config, channelUnionId)
+        checkCardExist(state)
+        registerAndUpgradeConfig(state.config, channelUnionId)
         this.channelState.set(channelUnionId, state)
       }))
     }
@@ -94,11 +108,7 @@ export class GlobalStore {
   }
 
   guild(guildUnionId: GuildUnionId) {
-    const state = this.guildState.get(guildUnionId)
-    if (!state) {
-      throw new Error(guildUnionId + ' not inited!')
-    }
-    return state
+    return this.guildState.get(guildUnionId)
   }
 
   channel(channelUnionId: ChannelUnionId) {

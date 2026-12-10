@@ -20,9 +20,21 @@
           <!-- 右侧 -->
           <div class="p-4 bg-base-100 shadow-2xl rounded-2xl overflow-hidden">
             <div class="py-2 flex justify-between items-center bg-base-100">
-              <div class="card-title">请选择机器人工作的子频道</div>
+              <div class="card-title">选择子频道</div>
               <a class="link text-sm inline-flex" @click="openMultiWindow">我要多开<ArrowTopRightOnSquareIcon class="size-4" /></a>
             </div>
+            <label class="flex items-center justify-between gap-4 py-2 border-b border-base-300 w-96">
+              <span>
+                <span class="block font-semibold">自动监听新子频道</span>
+                <span id="listen-all-description" class="block text-sm text-base-content/70">
+                  收到消息时将对应子频道加入监听。关闭后，已加入的子频道继续监听。
+                </span>
+              </span>
+              <input type="checkbox" class="toggle toggle-primary shrink-0" aria-describedby="listen-all-description"
+                     :checked="botStore.listenAllEnabled === true"
+                     :disabled="botStore.listenAllEnabled === null || botStore.listenAllPending || !ui.connectionStatus"
+                     @click.prevent="botStore.setListenAll(!botStore.listenAllEnabled)" />
+            </label>
             <!-- 子频道空数据展示 -->
             <div v-if="channelStore.guildList.length === 0" class="w-96">
               <!-- qq 群特殊提示 -->
@@ -70,11 +82,13 @@ import { ArrowTopRightOnSquareIcon } from '@heroicons/vue/24/outline'
 import ChannelCreate from './ChannelCreate.vue'
 import qqLogo from '../../assets/qq.png'
 import { useBotStore } from '../../store/bot'
+import { useUIStore } from '../../store/ui'
 import ChannelLabel from './ChannelLabel.vue'
 import { localStorageGet, localStorageSet } from '../../utils/cache'
 import type { Platform } from '@paotuan/config'
 
 const channelStore = useChannelStore()
+const ui = useUIStore()
 
 // 当前选择的 channel
 const checkedChannel = ref<IChannel | null>(null)
@@ -89,7 +103,7 @@ watch(() => channelStore.guildList, value => {
   // 选择第一个返回的 guild
   if (!value || value.length === 0) return
   checkedGuildId.value = value[0].id
-})
+}, { immediate: true })
 
 // 切换频道时，清除子频道的选择，避免引起误会
 watch(checkedGuildId, () => (checkedChannel.value = null))
