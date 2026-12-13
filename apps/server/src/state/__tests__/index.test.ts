@@ -6,6 +6,7 @@ import { registerAndUpgradeConfig } from '../migrateConfig'
 
 vi.mock('@paotuan/syncserver', () => ({ getYDoc: vi.fn() }))
 vi.mock('../migrateUser', () => ({ migrateUser: vi.fn() }))
+vi.mock('../migrateCard', () => ({ migrateCards: vi.fn(), upgradeCards: vi.fn() }))
 vi.mock('../migrateCardLink', () => ({ migrateCardLink: vi.fn(), checkCardExist: vi.fn() }))
 vi.mock('../migrateConfig', () => ({ migrateConfig: vi.fn(), registerAndUpgradeConfig: vi.fn() }))
 
@@ -15,14 +16,16 @@ const loadSuccessfully: typeof getYDoc = (_name, onload) => {
   return new Doc()
 }
 
-beforeEach(() => {
-  vi.clearAllMocks()
+let store: GlobalStore
+beforeEach(async () => {
   load.mockImplementation(loadSuccessfully)
+  store = new GlobalStore()
+  await store.initGlobalState()
+  vi.clearAllMocks()
 })
 
 describe('initGuildAndChannelState', () => {
   it('shares loading across concurrent requests for the same guild and channel', async () => {
-    const store = new GlobalStore()
     let finishGuild!: () => void
     let finishChannel!: () => void
     load.mockImplementation((name, onload) => {
@@ -57,7 +60,6 @@ describe('initGuildAndChannelState', () => {
   })
 
   it('retries a failed channel load while retaining initialized guild state', async () => {
-    const store = new GlobalStore()
     load.mockImplementationOnce(loadSuccessfully).mockImplementationOnce((_name, _onload, _gc, onError) => {
       queueMicrotask(() => onError?.(new Error('read failed')))
       return new Doc()

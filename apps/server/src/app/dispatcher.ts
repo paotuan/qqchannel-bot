@@ -4,6 +4,7 @@ import type {
   IBotInfoResp,
   IListenAllState,
   ICardDeleteReq,
+  ICardSharingReq,
   ICardImportReq,
   IListenToChannelReq,
   IMessage,
@@ -56,6 +57,11 @@ export function dispatch(client: WsClient, server: Wss, request: IMessage<unknow
   case 'card/delete':
     handleCardDelete(client, server, request.data as ICardDeleteReq)
     break
+  case 'card/sharing': {
+    const error = server.cards.updateSharing(client, request.data as ICardSharingReq)
+    client.send({ cmd: 'card/sharing', success: !error, data: error ?? '' })
+    break
+  }
   case 'channel/config/default':
     handleSetDefaultChannelConfig(client, server)
     break

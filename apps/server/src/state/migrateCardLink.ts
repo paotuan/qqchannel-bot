@@ -2,7 +2,6 @@ import { resolveRootDir } from '../utils'
 import { YChannelState } from '@paotuan/types'
 import { ChannelUnionId } from '../adapter/utils'
 import fs from 'fs'
-import { GlobalStore } from './index'
 
 const CARD_DIR = resolveRootDir('cards')
 const LINK_FILE_NAME = '/__link.json'
@@ -29,15 +28,8 @@ export function migrateCardLink(store: YChannelState, channelUnionId: ChannelUni
 }
 
 // 如果 linkMap 加载出来以后的 card 已经没了，就把关联关系也删掉
-export function checkCardExist(store: YChannelState) {
-  const linkMap = store.cardLinkMap
-  if (linkMap) {
-    const allCardMap = GlobalStore.Instance.globalState.cards ?? {} // 确保此处 card 已初始化好
-    Object.keys(linkMap).forEach(userId => {
-      const cardName = linkMap[userId]
-      if (!allCardMap[cardName]) {
-        delete linkMap[userId]
-      }
-    })
+export function checkCardExist(linkMap: Record<string, string>, cards: Record<string, unknown>) {
+  for (const userId of Object.keys(linkMap)) {
+    if (!cards[linkMap[userId]]) delete linkMap[userId]
   }
 }

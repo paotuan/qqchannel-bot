@@ -37,8 +37,6 @@ export const useChannelStore = defineStore('channel', {
           Toast.error(resp.data || '进入子频道失败，请重试')
           return false
         }
-        // 已决定子频道，停止监听 channel list 的变化，因为没意义了
-        this.stopWaitForServerChannelList()
         // 可能 channel 是一个 temp channel，不在 list 里面。这种情况手动添加该 channel 到 list 中
         this.ensureChannelExist(channel)
       } catch {
@@ -81,11 +79,11 @@ export const useChannelStore = defineStore('channel', {
     // 由于 server 目前维持着状态且存在补偿机制，我们还是要让 server 主动推过来
     waitForServerChannelList() {
       ws.on<IChannelListResp>('channel/list', data => {
+        // 进入面板后继续接收新发现的群，同时保留手动添加的当前频道。
+        const current = this.selectedChannel
         this.guildList = data.data
+        if (current) this.ensureChannelExist(current)
       })
-    },
-    stopWaitForServerChannelList() {
-      ws.off('channel/list')
     },
     // 让 server 主动重新请求并初始化 guild & channel
     refetchServerChannelList() {

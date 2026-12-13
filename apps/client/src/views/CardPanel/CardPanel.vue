@@ -2,6 +2,7 @@
   <div class="flex-grow card bg-base-100 shadow-lg p-4 overflow-y-auto">
     <div class="flex gap-2">
       <CardImportDialogNew />
+      <CardSharingDialog />
       <CardFilters :filter="cardListFilters" :sorter="cardListSorter" />
     </div>
     <div class="mt-4 flex gap-12">
@@ -44,6 +45,7 @@ import { useCardStore } from '../../store/card'
 import UserSelector from './UserSelector.vue'
 import CardTypeBadge from './CardTypeBadge.vue'
 import CardImportDialogNew from './CardImportDialogNew.vue'
+import CardSharingDialog from './CardSharingDialog.vue'
 import CardDisplay from './display/CardDisplay.vue'
 import { computed, nextTick, watch } from 'vue'
 import { orderBy } from 'lodash'

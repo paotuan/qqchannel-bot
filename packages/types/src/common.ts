@@ -21,6 +21,7 @@ export type Command =
   | 'note/delete' // req
   | 'card/import' // req/res
   | 'card/delete' // req
+  | 'card/sharing' // req/res
   | 'plugin/list' // res
   | 'plugin/reload' // req/ res: string
   | 'scene/sendBattleLog' // req/ res: string

@@ -50,6 +50,10 @@ export class GlobalStore {
       migrateCards(state)
       migrateConfig(state.defaultConfig, 'default')
       upgradeCards(state)
+      for (const links of Object.values(state.sharedCardLinks)) checkCardExist(links, state.cards)
+      for (const [channel, group] of Object.entries(state.cardLinkGroups)) {
+        if (!state.sharedCardLinks[group]) delete state.cardLinkGroups[channel]
+      }
       registerAndUpgradeConfig(state.defaultConfig, 'default')
       this._globalState = state
     })
@@ -99,7 +103,7 @@ export class GlobalStore {
         const state = syncedStore(YChannelStateShape, doc) as unknown as YChannelState
         migrateLegacyCollection(doc, 'cardLinkMap', () => migrateCardLink(state, channelUnionId))
         migrateConfig(state.config, channelUnionId)
-        checkCardExist(state)
+        checkCardExist(state.cardLinkMap, this.globalState.cards)
         registerAndUpgradeConfig(state.config, channelUnionId)
         this.channelState.set(channelUnionId, state)
       }))

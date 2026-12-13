@@ -4,13 +4,18 @@ import ws from '../../api/ws'
 import { computed, reactive, ref } from 'vue'
 import { eventBus, gtagEvent, Toast } from '../../utils'
 import { createCard, type ICardData } from '@paotuan/card'
-import { yChannelStoreRef, yGlobalStoreRef } from '../ystore'
+import { activeChannelId, yChannelStoreRef, yGlobalStoreRef } from '../ystore'
+import { resolveCardLinks } from '@paotuan/types'
 import { useUserStore } from '../user'
 
 export const useCardStore = defineStore('card', () => {
   const cardDataMap = computed(() => yGlobalStoreRef.value?.cards ?? {})
   // userId => cardId
-  const cardLinkMapNew = computed(() => yChannelStoreRef.value?.cardLinkMap ?? {})
+  const cardLinkMapNew = computed<Record<string, string>>(() => {
+    const global = yGlobalStoreRef.value
+    const channel = yChannelStoreRef.value
+    return global && channel ? resolveCardLinks(global, channel, activeChannelId.value) : {}
+  })
 
   const allCards = computed(() => Object.values(cardDataMap.value))
   const templateCardList = computed(() => allCards.value.filter(card => card.isTemplate))

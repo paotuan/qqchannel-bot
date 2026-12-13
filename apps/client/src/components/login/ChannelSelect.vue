@@ -25,9 +25,9 @@
             </div>
             <label class="flex items-center justify-between gap-4 py-2 border-b border-base-300 w-96">
               <span>
-                <span class="block font-semibold">自动监听新子频道</span>
+                <span class="block font-semibold">自动监听新频道/群</span>
                 <span id="listen-all-description" class="block text-sm text-base-content/70">
-                  收到消息时将对应子频道加入监听。关闭后，已加入的子频道继续监听。
+                  收到消息时将对应频道/群加入监听。关闭后，已加入的频道/群继续监听。
                 </span>
               </span>
               <input type="checkbox" class="toggle toggle-primary shrink-0" aria-describedby="listen-all-description"

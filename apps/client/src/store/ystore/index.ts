@@ -16,6 +16,7 @@ import { shallowRef } from 'vue'
 const yGlobalStoreRef = shallowRef<YGlobalState | undefined>()
 const yGuildStoreRef = shallowRef<YGuildState | undefined>()
 const yChannelStoreRef = shallowRef<YChannelState | undefined>()
+export const activeChannelId = shallowRef('')
 
 let inited = false
 
@@ -34,6 +35,7 @@ export function initYStore() {
   const platform = useBotStore().platform
   const guildUnionId = `${platform}_${selectedChannel.guildId}`
   const channelUnionId = `${guildUnionId}_${selectedChannel.id}`
+  activeChannelId.value = channelUnionId
 
   // init global store
   const [globalStore] = setupStore<YGlobalState>('global', YGlobalStateShape)
