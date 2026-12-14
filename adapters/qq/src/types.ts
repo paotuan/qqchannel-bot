@@ -1329,6 +1329,7 @@ export interface UserMessage {
   id: string
   author: {
     id: string
+    member_nickname?: string
     member_openid: string
     member_role?: 'owner' | 'admin' | 'member'
     username?: string
