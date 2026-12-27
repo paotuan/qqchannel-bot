@@ -9,10 +9,16 @@
       <p v-else>取消勾选的频道将恢复各自原来的关联。其他频道继续共享。</p>
 <!--      <p class="text-warning-content bg-warning/70 rounded-lg p-3">任一频道换卡或解绑都会影响所有共享频道。请检查各频道的指令权限。</p>-->
       <input v-model.trim="keyword" class="input input-sm input-bordered w-full" placeholder="搜索群名或频道名" />
+      <label class="flex items-center gap-3 cursor-pointer">
+        <input type="checkbox" class="checkbox checkbox-sm checkbox-primary"
+               :checked="allSelected" :indeterminate="selectedCount > 0 && !allSelected"
+               :disabled="saving || !selectableIds.size" @change="toggleAll" />
+        {{ keyword ? '全选搜索结果' : '全选' }}
+      </label>
       <div class="max-h-64 overflow-y-auto divide-y divide-base-200">
         <label v-for="item in filtered" :key="item.id" class="flex items-center gap-3 py-2 cursor-pointer">
           <input v-model="selected" type="checkbox" class="checkbox checkbox-sm checkbox-primary"
-                 :value="item.id" :disabled="item.id === activeChannelId || item.busy || saving" />
+                 :value="item.id" :disabled="saving || !selectableIds.has(item.id)" />
           <span class="min-w-0 flex-1 break-all">{{ item.name || item.channelId || item.id }}</span>
           <span v-if="item.id === activeChannelId" class="badge badge-sm badge-primary">当前</span>
           <span v-else-if="item.busy" class="text-xs opacity-60">已在其他组</span>
@@ -76,9 +82,20 @@ const options = computed(() => {
 })
 const filtered = computed(() => options.value.filter(item =>
   item.name.toLowerCase().includes(keyword.value.toLowerCase())))
+const selectableIds = computed(() => new Set(filtered.value
+  .filter(item => item.id !== activeChannelId.value && !item.busy)
+  .map(item => item.id)))
+const selectedCount = computed(() => selected.value.filter(id => selectableIds.value.has(id)).length)
+const allSelected = computed(() => selectableIds.value.size > 0 && selectedCount.value === selectableIds.value.size)
 const added = computed(() => selected.value.filter(id => !initialMembers.value.includes(id)))
 const removed = computed(() => initialMembers.value.filter(id => !selected.value.includes(id)))
 const changed = computed(() => added.value.length || removed.value.length)
+
+function toggleAll() {
+  selected.value = allSelected.value
+    ? selected.value.filter(id => !selectableIds.value.has(id))
+    : [...new Set([...selected.value, ...selectableIds.value])]
+}
 
 function open() {
   initialGroup.value = groupId.value
