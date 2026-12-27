@@ -283,5 +283,5 @@ const officialPluginsVersions = {
   'io.paotuan.plugin.draw': 4,
   // 'io.paotuan.plugin.cocrules': 1,
   // 'io.paotuan.plugin.globalflags': 1
-  'io.paotuan.plugin.compatible': 1
+  'io.paotuan.plugin.compatible': 2
 }

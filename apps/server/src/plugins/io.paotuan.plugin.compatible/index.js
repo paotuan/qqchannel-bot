@@ -13,7 +13,7 @@ module.exports = ({ getCard, getConfig }) => {
     id: 'io.paotuan.plugin.compatible',
     name: '实验性指令设置',
     description: '以下设置并非绝对严谨，可能会与现有的指令体系产生冲突。但在大部分场景下，这些设置可以一定程度方便用户的操作。包含：\n- 指令对大小写不敏感\n- 智能探测指令中引用的人物卡条目\n- 默认骰支持加减值',
-    version: 1,
+    version: 2,
     hook: {
       onReceiveCommand: [
         // 处理指令前缀的大小写
@@ -22,7 +22,7 @@ module.exports = ({ getCard, getConfig }) => {
           name: '指令对大小写不敏感（处理指令前缀）',
           description: '支持大写的指令前缀',
           defaultEnabled: false,
-          handler: (diceCommand) => convertCase(diceCommand)
+          handler: (diceCommand) => convertCase(diceCommand, true)
         }
       ],
       beforeParseDiceRoll: [
@@ -95,12 +95,16 @@ module.exports = ({ getCard, getConfig }) => {
 
 /**
  * 指令兼容大小写
- * 目前的实现是简单粗暴转全小写（引用人物卡的部分本来就不区分大小写，因此只用考虑骰子指令和描述部分）
- * 针对 dF 特殊处理
+ * 牌堆名区分大小写，接收 draw 指令时只转换指令和子命令。
+ * 其余表达式转小写，保留 dF。
  */
-function convertCase(obj) {
+function convertCase(obj, isPrefix = false) {
   const expression = obj.command
   const parsed = (() => {
+    if (isPrefix) {
+      const prefix = expression.match(/^\s*draw(?:h|\s+h(?=\s|$))?(?:\s*(?:reset|list)(?=\s|$))?/i)
+      if (prefix) return prefix[0].toLowerCase() + expression.slice(prefix[0].length)
+    }
     const dFIndexes = Array.from(expression.matchAll(/dF/g)).map(result => result.index)
     const result = expression.toLowerCase()
     if (dFIndexes.length === 0) return result
