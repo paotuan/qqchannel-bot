@@ -18,18 +18,17 @@ const $deck = {}
 
 // region load & construct
 // 从文件加载牌堆模板
-function loadDecks(roll, h) {
-  if (!fs.existsSync(FILES_DIR)) {
-    return
-  }
+function loadDecks(roll, h, { strict = false } = {}) {
+  if (!strict && !fs.existsSync(FILES_DIR)) return
   const files2load = getFileList(FILES_DIR).filter(filename => filename.endsWith('.json'))
-  const { decksProto, namesProto } = _constructDeckProto(files2load)
-  $deck.decksProto = decksProto
-  $deck.namesProto = namesProto
-  reloadAllDecks(roll, h)
+  // 全部构建成功后再替换，避免重载失败时丢失抽取进度。
+  const next = _constructDeckProto(files2load, strict)
+  reloadAllDecks(roll, h, next)
+  Object.assign($deck, next)
+  return next.decksProto.size
 }
 
-function _constructDeckProto(files) {
+function _constructDeckProto(files, strict) {
   /** @type {Map<string, { baseUrl: string, lines: string[]}>} */
   const decksProto = new Map()
   /** @type {Map<string, string>} */
@@ -39,7 +38,7 @@ function _constructDeckProto(files) {
     // 确保 deck.js 位于插件根目录
     const localImageBaseUrl = path.relative(__dirname, path.dirname(filename)) // 'files'
     try {
-      const data = require(filename)
+      const data = JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''))
       Object.keys(data).forEach(key => {
         const deckValue = data[key]
         // 只处理 array 格式，忽略可能存在的一些 metadata 字段
@@ -53,6 +52,7 @@ function _constructDeckProto(files) {
         }
       })
     } catch (e) {
+      if (strict) throw new Error(`加载牌堆文件失败：${filename}`, { cause: e })
       console.error(`[牌堆]加载文件失败，可能存在格式错误：${filename}`, e)
     }
   })
@@ -60,33 +60,33 @@ function _constructDeckProto(files) {
 }
 
 // load 所有牌堆
-function reloadAllDecks(roll, h) {
+function reloadAllDecks(roll, h, state = $deck) {
   // 根据 deck 的权重计算 names
-  if (!$deck.namesProto) {
+  if (!state.namesProto) {
     console.warn('[牌堆]请检查是否正确初始化')
     throw { key: 'error.initializeFailed', args: {} }
   }
-  $deck.publicNames = []
-  $deck.decks = new Map()
-  $deck.namesProto.forEach((weight, deckName) => {
+  state.publicNames = []
+  state.decks = new Map()
+  state.namesProto.forEach((weight, deckName) => {
     // 是否是 public deck
     if (!deckName.startsWith('_')) {
       const count = _safeParseWeight(deckName, weight, roll)
-      $deck.publicNames.push(...new Array(count).fill(deckName))
+      state.publicNames.push(...new Array(count).fill(deckName))
     }
     // 初始化每一个 deck
-    reloadDeck(deckName, roll, h)
+    reloadDeck(deckName, roll, h, state)
   })
 }
 
 // load 某个牌堆
-function reloadDeck(name, roll, h) {
-  const proto = $deck.decksProto ? $deck.decksProto.get(name) : undefined
+function reloadDeck(name, roll, h, state = $deck) {
+  const proto = state.decksProto ? state.decksProto.get(name) : undefined
   if (!proto) {
     console.error('[牌堆]找不到牌堆描述', name)
     throw { key: 'error.notFound', args: { 牌堆名: name } }
   }
-  if (!$deck.decks) {
+  if (!state.decks) {
     console.error('[牌堆]请检查是否正确初始化')
     throw { key: 'error.initializeFailed', args: {} }
   }
@@ -109,7 +109,7 @@ function reloadDeck(name, roll, h) {
     const unescaped = h.unescape(content)
     deckItems.push(...new Array(count).fill(unescaped))
   })
-  $deck.decks.set(name, deckItems)
+  state.decks.set(name, deckItems)
 }
 
 function _safeParseWeight(identifier, weight, roll) {

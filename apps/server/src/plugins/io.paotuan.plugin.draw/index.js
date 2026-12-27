@@ -1,6 +1,8 @@
 /* eslint-env node */
 module.exports = (context) => {
   const { convertOtherFormatFiles } = require('./convert')
+  // 内置插件升级时服务端只清除了入口模块的缓存。
+  delete require.cache[require.resolve('./deck')]
   const { loadDecks, reloadAllDecks, reloadDeck, drawDeck, drawRandomDeck, getAllDeckNames } = require('./deck')
   const { roll, render, h, sendMessageToUser } = context
   // 1. 从其他格式转换
@@ -23,7 +25,8 @@ module.exports = (context) => {
     let hidden = false
     let isReset = false
     let isList = false
-    content = content.trim()
+    const isReload = /^\s+reload\s*$/i.test(content)
+    content = isReload ? '' : content.trim()
     if (content.startsWith('h')) {
       hidden = true
       content = content.slice(1).trim()
@@ -37,14 +40,14 @@ module.exports = (context) => {
       content = content.slice(4).trim()
     }
     deckName = content
-    return { deckName, hidden, isReset, isList }
+    return { deckName, hidden, isReset, isList, isReload }
   }
 
   return {
     id: 'io.paotuan.plugin.draw',
     name: '牌堆',
     description: '牌堆插件。使用方法详见 paotuan.io/plugin/draw.html',
-    version: 4,
+    version: 5,
     preference: [
       {
         key: 'hidden',
@@ -55,6 +58,16 @@ module.exports = (context) => {
         key: 'resetSuccess',
         label: '牌堆-重置',
         defaultValue: '{{at用户}}重置牌堆{{牌堆名}}成功'
+      },
+      {
+        key: 'reloadSuccess',
+        label: '牌堆-重载成功',
+        defaultValue: '牌堆重载成功，共 {{牌堆数}} 个牌堆，抽取进度已重置。'
+      },
+      {
+        key: 'error.reloadFailed',
+        label: '牌堆-重载失败',
+        defaultValue: '牌堆重载失败，已保留原牌堆和抽取进度。请检查本地牌堆文件和服务端日志。'
       },
       {
         key: 'deckList',
@@ -86,12 +99,23 @@ module.exports = (context) => {
       {
         id: 'draw',
         name: '牌堆抽取',
-        description: '/draw 牌堆名 - 抽取牌堆，省略牌堆名则进行随机选取\n/drawh - 暗抽\n/draw !牌堆名 - 不放回抽取\n/draw reset 牌堆名 - 重置牌堆，省略牌堆名则重置全部\n/draw list - 查看所有可供抽取的牌堆名',
+        description: '/draw 牌堆名 - 抽取牌堆，省略牌堆名则进行随机选取\n/drawh - 暗抽\n/draw !牌堆名 - 不放回抽取\n/draw reset 牌堆名 - 重置牌堆，省略牌堆名则重置全部\n/draw reload - 重新读取 files 目录下的所有牌堆文件，重置所有频道的抽取进度\n/draw list - 查看所有可供抽取的牌堆名',
         command: /^\s*draw(?<content>.*)/.source, // '^\\s*draw(?<content>.*)',
         trigger: 'regex',
         handler(env, matchGroup) {
           const pref = context.getPreference(env)
-          const { deckName, hidden, isReset, isList } = parse(matchGroup.content)
+          const { deckName, hidden, isReset, isList, isReload } = parse(matchGroup.content)
+          // reload
+          if (isReload) {
+            let count
+            try {
+              count = loadDecks(roll, h, { strict: true })
+            } catch (e) {
+              console.error('[牌堆]重载失败', e)
+              return render(pref['error.reloadFailed'], env)
+            }
+            return render(pref.reloadSuccess, { ...env, 牌堆数: count })
+          }
           const formatArgs = { ...env, 牌堆名: deckName }
           // reset
           if (isReset) {
