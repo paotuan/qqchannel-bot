@@ -1,5 +1,6 @@
 import { Bot } from '../adapter/Bot'
-import type { ICommand, BotContext, UserRole } from '@paotuan/config'
+import type { ICommand, BotContext } from '@paotuan/config'
+import { convertRoleIds } from './userRole'
 import { Element, ValidSession } from '../adapter/satori'
 import { ChannelUnionId, getChannelUnionId } from '../adapter/utils'
 import { ICard } from '@paotuan/card'
@@ -94,7 +95,12 @@ export class UserCommand implements ICommand<BotContext> {
       botId: this.botId,
       userId: substitute?.userId ?? realUser.userId,
       username: substitute?.username ?? realUser.username,
-      userRole: convertRoleIds(session.author.roles),
+      userRole: convertRoleIds(session.author.roles, {
+        platform: this.platform,
+        userId: realUser.userId,
+        masterId: this.guildId ? this.bot.guilds.find(this.guildId)?.masterId : undefined,
+        adminRoleIds: this.guildId ? this.bot.guilds.find(this.guildId)?.adminRoleIds : undefined,
+      }),
       msgId: session.messageId,
       platform: this.platform,
       guildId: this.guildId,
@@ -197,20 +203,7 @@ export class UserCommand implements ICommand<BotContext> {
   }
 }
 
-// 用户权限 id 适配
-// qq 频道使用数字：https://bot.q.qq.com/wiki/develop/nodesdk/model/role.html#DefaultRoleIDs
-// qq 群使用字符串：https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html#schema-user
-// todo kook 场景
-function convertRoleIds(roles: { id: string }[] = []): UserRole {
-  const ids = roles.map(role => role.id)
-  if (ids.includes('4') || ids.includes('owner')) {
-    return 'admin'
-  } else if (ids.includes('2') || ids.includes('5') || ids.includes('admin')) {
-    return 'manager'
-  } else {
-    return 'user'
-  }
-}
+
 
 // 根据人物卡名称，构造纯文本形式的代骰
 function querySubstituteFromCard(search: string, bot: Bot, session: ValidSession) {

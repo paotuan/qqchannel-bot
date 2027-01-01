@@ -5,6 +5,8 @@ import { Universal } from '../adapter/satori'
 import { User } from './User'
 import { GlobalStore } from '../state'
 import { GuildUnionId } from '../adapter/utils'
+import type { KookBot } from '@paotuan/adapter-kook'
+import { isKookAdminPermission } from './userRole'
 
 export interface IUserQuery {
   name?: string
@@ -24,6 +26,9 @@ export class Guild {
   private channelType4Create = Universal.Channel.Type.TEXT
   // 按需将 IUser 转化为 User 对象
   private usersCache = new Map<string, User>()
+  // kook 场景缓存服务器创建者 id 与拥有管理权限的角色 id
+  masterId = ''
+  adminRoleIds = new Set<string>()
 
   constructor(bot: Bot, id: string, name?: string, icon?: string) {
     this.bot = bot
@@ -36,6 +41,9 @@ export class Guild {
     //   因此暂时屏蔽此接口调用，以消息体中的值为准
     if (bot.platform !== 'qq' && bot.platform !== 'onebot') {
       this.fetchChannels()
+    }
+    if (bot.platform === 'kook') {
+      this.fetchKookRoles()
     }
     // this.fetchUsers()
   }
@@ -166,6 +174,33 @@ export class Guild {
       this.detectChannelGroupId4Create(list)
     } catch (e) {
       console.error('获取子频道信息失败', e)
+    }
+  }
+
+  async fetchKookRoles() {
+    try {
+      const kookApi = this.bot.api as unknown as KookBot
+      if (!kookApi?.internal) return
+      const guildView = await kookApi.internal.getGuildView({ guild_id: this.id })
+      if (guildView?.master_id) {
+        this.masterId = String(guildView.master_id)
+      }
+      const nextAdminRoles = new Set<string>()
+      let page = 1
+      let pageTotal = 1
+      do {
+        const resp = await kookApi.internal.getGuildRoleList({ guild_id: this.id, page })
+        for (const role of resp?.items ?? []) {
+          if (isKookAdminPermission(role.permissions)) {
+            nextAdminRoles.add(String(role.role_id))
+          }
+        }
+        pageTotal = resp?.meta?.page_total ?? 1
+        page += 1
+      } while (page <= pageTotal)
+      this.adminRoleIds = nextAdminRoles
+    } catch (e) {
+      console.error('[Guild] 获取 KOOK 频道角色信息失败', e)
     }
   }
 
